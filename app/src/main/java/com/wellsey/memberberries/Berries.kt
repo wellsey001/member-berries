@@ -63,6 +63,12 @@ class Berries(app: Application) : AndroidViewModel(app) {
     var length by mutableIntStateOf(30)
 
     val picks = mutableStateListOf<Pick>()
+    /** Everything usable from the period, for finding replacements. */
+    private var pool: List<Asset> = emptyList()
+    /** Ones you've swapped away: they don't come back. */
+    private val rejected = mutableSetOf<String>()
+    /** The last swap, for Undo: where, and what was there. */
+    var lastSwap by mutableStateOf<Pair<Int, Pick>?>(null)
     val leftOut = mutableStateMapOf<String, Boolean>()
     var total by mutableIntStateOf(0)
     var title by mutableStateOf("")
@@ -167,6 +173,9 @@ class Berries(app: Application) : AndroidViewModel(app) {
                     stage = Stage.Choose
                     return@launch
                 }
+                pool = Picker.usable(all)
+                rejected.clear()
+                lastSwap = null
                 val chosen = Picker.choose(all, scope, length).toMutableList()
                 // Swap out the blurry and dark ones, looking at Immich's small previews
                 val done = AtomicInteger(0)
@@ -199,17 +208,34 @@ class Berries(app: Application) : AndroidViewModel(app) {
     }
 
     fun toggle(p: Pick) {
+        lastSwap = null
         val id = p.asset.id
         if (leftOut[id] == true) leftOut.remove(id) else leftOut[id] = true
     }
 
-    /** Swaps a pick for the next best from the same moment. */
+    /**
+     * Replaces a pick: the next best from the same moment, or if that's run out, the closest good one
+     * by time that isn't already in. Returns false if there's nothing left to offer.
+     */
     fun swap(i: Int): Boolean {
         val p = picks.getOrNull(i) ?: return false
-        val next = p.alternates.firstOrNull() ?: return false
+        val inUse = picks.map { it.asset.id }.toSet()
+        rejected += p.asset.id
+        val fresh = p.alternates.filter { it.id !in inUse && it.id !in rejected }
+        val next = fresh.firstOrNull()
+            ?: Picker.nearest(p.asset, pool.filter { it.id !in inUse && it.id !in rejected })
+            ?: return false.also { rejected -= p.asset.id }
         leftOut.remove(p.asset.id)
-        picks[i] = Pick(next, p.alternates.drop(1) + p.asset)
+        lastSwap = i to p
+        picks[i] = Pick(next, fresh.filter { it != next })
         return true
+    }
+
+    fun undoSwap() {
+        val (i, old) = lastSwap ?: return
+        rejected -= old.asset.id
+        if (i < picks.size) picks[i] = old
+        lastSwap = null
     }
 
     val kept get() = picks.filter { leftOut[it.asset.id] != true }

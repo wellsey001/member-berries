@@ -295,10 +295,13 @@ private fun Thumb(vm: Berries, p: Pick, i: Int) {
     Box(
         Modifier.aspectRatio(1f).clip(RoundedCornerShape(14.dp)).background(Berry.Card)
             .combinedClickable(
-                onClick = { vm.toggle(p) },
+                onClick = {
+                    if (out) vm.toggle(p)
+                    else if (!vm.swap(i)) android.widget.Toast.makeText(ctx, "Nothing else left to swap in. Hold to leave it out.", android.widget.Toast.LENGTH_SHORT).show()
+                },
                 onLongClick = {
                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                    if (!vm.swap(i)) android.widget.Toast.makeText(ctx, "Nothing else from that moment", android.widget.Toast.LENGTH_SHORT).show()
+                    vm.toggle(p)
                 },
             )
     ) {
@@ -332,7 +335,7 @@ private fun ResultsScreen(vm: Berries) {
             }
         }
         Text(
-            "Tap to leave one out. Hold to swap it for another from the same moment.",
+            "Tap to swap one for another from the same moment. Hold to leave it out altogether.",
             color = Berry.Faint, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 20.dp)
         )
         LazyVerticalGrid(
@@ -344,6 +347,15 @@ private fun ResultsScreen(vm: Berries) {
             item(span = { GridItemSpan(3) }) { Problem(vm) }
         }
         Column(Modifier.fillMaxWidth().background(Color(0xCC1C0E24)).padding(16.dp)) {
+            vm.lastSwap?.let {
+                Row(
+                    Modifier.fillMaxWidth().padding(bottom = 10.dp).clip(RoundedCornerShape(14.dp)).background(Berry.Card).padding(start = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("Swapped for another", color = Berry.Text, fontSize = 14.sp, modifier = Modifier.weight(1f))
+                    TextButton(onClick = { vm.undoSwap() }) { Text("Undo", color = Berry.Pink, fontWeight = FontWeight.Bold) }
+                }
+            }
             if (installed) {
                 Button(
                     onClick = { vm.send(autoCut = true) }, enabled = vm.kept.isNotEmpty(),

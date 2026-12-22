@@ -23,6 +23,15 @@ object Picker {
     /** A run of photos and videos with no long gap: an outing, a party, a walk. */
     private class Moment(val bursts: List<List<Asset>>)
 
+    /** What's worth picking at all: no screenshots or tiny clips. */
+    fun usable(all: List<Asset>) = all.filterNot(::skip)
+
+    /** Best next to [a] in time, from [pool]: same day first, favourites and people preferred. */
+    fun nearest(a: Asset, pool: List<Asset>): Asset? = pool.minByOrNull {
+        val hours = kotlin.math.abs(Duration.between(a.time, it.time).toMinutes()) / 60.0
+        hours - score(it) * 2 + (if (it.time.toLocalDate() == a.time.toLocalDate()) 0.0 else 24.0) + (if (it.video == a.video) 0.0 else 0.5)
+    }
+
     private fun skip(a: Asset): Boolean {
         val n = a.name.lowercase()
         return n.contains("screenshot") || n.contains("screen_recording") || n.contains("screenrecord") ||
