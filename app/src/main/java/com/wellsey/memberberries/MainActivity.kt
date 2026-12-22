@@ -106,9 +106,24 @@ object Berry {
 class MainActivity : ComponentActivity() {
     private val vm: Berries by viewModels()
 
+    override fun onResume() {
+        super.onResume()
+        Transfer.onScreen = true
+        // Finished while you were away: on to Snippy now you're back
+        if (Transfer.state.value is Transfer.Ready) vm.deliver()
+    }
+
+    override fun onPause() {
+        Transfer.onScreen = false
+        super.onPause()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        if (android.os.Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 1)
         setContent {
             MaterialTheme(colorScheme = darkColorScheme(primary = Berry.Pink, secondary = Berry.Leaf, background = Berry.Bg, surface = Berry.Bg2)) {
                 Box(

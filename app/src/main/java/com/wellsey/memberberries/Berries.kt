@@ -68,6 +68,34 @@ class Berries(app: Application) : AndroidViewModel(app) {
     var title by mutableStateOf("")
     private var job: Job? = null
 
+    init {
+        // The send runs in a service; this keeps the screen in step with it.
+        viewModelScope.launch {
+            Transfer.state.collect { t ->
+                when (t) {
+                    is Transfer.Running -> stage = Stage.Working("Fetching from Immich…", "${t.done} of ${t.total} · carries on if you leave the app")
+                    is Transfer.Failed -> { problem = t.message; stage = Stage.Results; Transfer.state.value = Transfer.Idle }
+                    is Transfer.Ready -> if (Transfer.onScreen) deliver(t)
+                    Transfer.Idle -> {}
+                }
+            }
+        }
+    }
+
+    /** Hands finished files to Snippy. Only works with the app on screen, so it's called from there too. */
+    fun deliver(ready: Transfer.Ready? = null) {
+        val t = ready ?: (Transfer.state.value as? Transfer.Ready) ?: return
+        Transfer.state.value = Transfer.Idle
+        stage = Stage.Results
+        val ctx = getApplication<Application>()
+        (ctx.getSystemService(android.content.Context.NOTIFICATION_SERVICE) as android.app.NotificationManager).cancel(SendService.DONE_ID)
+        try {
+            Handoff.send(ctx, t.files, t.autoCut, t.title)
+        } catch (e: Exception) {
+            problem = "Couldn't open Snippy: ${e.message}"
+        }
+    }
+
     val range: Pair<LocalDate, LocalDate>
         get() = when (scope) {
             Scope.DAY -> anchor to anchor
@@ -113,6 +141,11 @@ class Berries(app: Application) : AndroidViewModel(app) {
     }
 
     fun cancel() {
+        if (Transfer.state.value is Transfer.Running) {
+            SendService.cancel(getApplication())
+            stage = Stage.Results
+            return
+        }
         job?.cancel()
         stage = if (picks.isNotEmpty()) Stage.Results else Stage.Choose
     }
@@ -185,21 +218,9 @@ class Berries(app: Application) : AndroidViewModel(app) {
         val im = immich ?: return
         val list = kept.map { it.asset }
         if (list.isEmpty()) return
+        if (im.base.isEmpty()) return
         problem = null
-        stage = Stage.Working("Picking berries…", "0 of ${list.size}")
-        job = viewModelScope.launch {
-            try {
-                val files = withContext(Dispatchers.IO) {
-                    Handoff.fetch(getApplication(), im, list) { d, t -> stage = Stage.Working("Fetching the originals from Immich…", "$d of $t") }
-                }
-                stage = Stage.Results
-                Handoff.send(getApplication(), files, autoCut, title)
-            } catch (e: kotlinx.coroutines.CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                problem = e.message ?: "Couldn't fetch the files from Immich."
-                stage = Stage.Results
-            }
-        }
+        stage = Stage.Working("Fetching from Immich…", "0 of ${list.size}")
+        SendService.start(getApplication(), list, autoCut, title)
     }
 }

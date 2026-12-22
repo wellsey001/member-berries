@@ -153,9 +153,30 @@ class Immich(server: String, private val key: String) {
         }
     }
 
-    /** Downloads the original file into [to], reporting bytes so far. */
-    fun download(id: String, to: File, progress: (Long) -> Unit = {}) {
-        val c = open("/assets/$id/original")
+    /**
+     * Downloads a file Snippy can open: the original when it's already a JPEG, PNG or MP4, otherwise
+     * Immich's own converted copy (a full-size JPEG for HEIC and RAW photos, an MP4 for MOV and other videos).
+     * Returns the file's extension.
+     */
+    fun downloadForSnippy(a: Asset, to: File): String {
+        val ext = a.name.substringAfterLast('.', "").lowercase()
+        if (a.video) {
+            // Immich's playback copy is an MP4 the phone can play, often smaller than the original
+            if (runCatching { download("/assets/${a.id}/video/playback", to) }.isSuccess && to.length() > 0) return "mp4"
+            download("/assets/${a.id}/original", to)
+            return ext.ifEmpty { "mp4" }
+        }
+        if (ext in setOf("jpg", "jpeg", "png", "webp", "gif")) { download("/assets/${a.id}/original", to); return ext }
+        for (size in listOf("fullsize", "preview")) {
+            if (runCatching { download("/assets/${a.id}/thumbnail?size=$size", to) }.isSuccess && to.length() > 0) return "jpg"
+        }
+        download("/assets/${a.id}/original", to)
+        return ext.ifEmpty { "jpg" }
+    }
+
+    /** Downloads [path] into [to], reporting bytes so far. */
+    fun download(path: String, to: File, progress: (Long) -> Unit = {}) {
+        val c = open(path)
         c.setRequestProperty("Accept", "*/*")
         c.readTimeout = 120_000
         try {

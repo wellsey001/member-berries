@@ -28,10 +28,19 @@ object Handoff {
         val out = mutableListOf<File>()
         picks.forEachIndexed { i, a ->
             progress(i, picks.size)
-            val ext = a.name.substringAfterLast('.', if (a.video) "mp4" else "jpg").lowercase().take(5)
             // Numbered so they arrive in Snippy in date order
-            val f = File(dir, "%03d-%s.%s".format(i + 1, a.id.take(8), ext))
-            immich.download(a.id, f)
+            val tmp = File(dir, "%03d-%s.part".format(i + 1, a.id.take(8)))
+            // A dropped connection gets a couple more goes before giving up
+            var ext = ""
+            var tries = 0
+            while (true) {
+                try { ext = immich.downloadForSnippy(a, tmp); break } catch (e: java.io.IOException) {
+                    if (e is ImmichException || ++tries >= 3) throw e
+                    Thread.sleep(2000L * tries)
+                }
+            }
+            val f = File(dir, "%03d-%s.%s".format(i + 1, a.id.take(8), ext.take(5)))
+            tmp.renameTo(f)
             out += f
         }
         progress(picks.size, picks.size)
