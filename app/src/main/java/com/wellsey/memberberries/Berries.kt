@@ -69,6 +69,8 @@ class Berries(app: Application) : AndroidViewModel(app) {
     private val rejected = mutableSetOf<String>()
     /** The last swap, for Undo: where, and what was there. */
     var lastSwap by mutableStateOf<Pair<Int, Pick>?>(null)
+    /** "Saved 34 to Pictures/Member Berries/December 2026", after saving. */
+    var saved by mutableStateOf<String?>(null)
     val leftOut = mutableStateMapOf<String, Boolean>()
     var total by mutableIntStateOf(0)
     var title by mutableStateOf("")
@@ -79,9 +81,17 @@ class Berries(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             Transfer.state.collect { t ->
                 when (t) {
-                    is Transfer.Running -> stage = Stage.Working("Fetching from Immich…", "${t.done} of ${t.total} · carries on if you leave the app")
+                    is Transfer.Running -> stage = Stage.Working(
+                        if ((stage as? Stage.Working)?.text?.startsWith("Saving") == true) "Saving to your phone…" else "Fetching from Immich…",
+                        "${t.done} of ${t.total} · carries on if you leave the app",
+                    )
                     is Transfer.Failed -> { problem = t.message; stage = Stage.Results; Transfer.state.value = Transfer.Idle }
                     is Transfer.Ready -> if (Transfer.onScreen) deliver(t)
+                    is Transfer.Saved -> {
+                        stage = Stage.Results
+                        saved = "Saved ${t.count} to ${t.folder}"
+                        Transfer.state.value = Transfer.Idle
+                    }
                     Transfer.Idle -> {}
                 }
             }
@@ -174,6 +184,7 @@ class Berries(app: Application) : AndroidViewModel(app) {
                     return@launch
                 }
                 pool = Picker.usable(all)
+                saved = null
                 rejected.clear()
                 lastSwap = null
                 val chosen = Picker.choose(all, scope, length).toMutableList()
@@ -239,6 +250,16 @@ class Berries(app: Application) : AndroidViewModel(app) {
     }
 
     val kept get() = picks.filter { leftOut[it.asset.id] != true }
+
+    /** Saves the originals of the kept picks into a Member Berries folder on the phone. */
+    fun saveToPhone() {
+        val list = kept.map { it.asset }
+        if (list.isEmpty() || immich == null) return
+        problem = null
+        saved = null
+        stage = Stage.Working("Saving to your phone…", "0 of ${list.size}")
+        SendService.start(getApplication(), list, autoCut = false, title = title, save = true)
+    }
 
     fun send(autoCut: Boolean) {
         val im = immich ?: return

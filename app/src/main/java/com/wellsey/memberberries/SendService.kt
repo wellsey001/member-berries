@@ -26,6 +26,7 @@ sealed interface Transfer {
     data class Running(val done: Int, val total: Int) : Transfer
     data class Ready(val files: List<File>, val autoCut: Boolean, val title: String) : Transfer
     data class Failed(val message: String) : Transfer
+    data class Saved(val count: Int, val folder: String) : Transfer
 
     companion object {
         val state = MutableStateFlow<Transfer>(Idle)
@@ -44,6 +45,7 @@ class SendService : Service() {
     private var job: Job? = null
     private var wake: PowerManager.WakeLock? = null
     private var wifi: WifiManager.WifiLock? = null
+    private var saving = false
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -60,6 +62,7 @@ class SendService : Service() {
         val picks = Pending.assets.filter { it.id in ids.toSet() }.sortedBy { ids.indexOf(it.id) }
         val autoCut = intent.getBooleanExtra("autocut", true)
         val title = intent.getStringExtra("title").orEmpty()
+        saving = intent.getBooleanExtra("save", false)
         channel()
         startForeground(ID, progress(0, picks.size), ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
         wake = (getSystemService(POWER_SERVICE) as PowerManager).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "memberberries:send").apply { acquire(60 * 60_000L) }
@@ -68,12 +71,20 @@ class SendService : Service() {
         Transfer.state.value = Transfer.Running(0, picks.size)
         job = scope.launch {
             try {
-                val files = Handoff.fetch(this@SendService, im, picks) { d, t ->
+                val step: (Int, Int) -> Unit = { d, t ->
                     Transfer.state.value = Transfer.Running(d, t)
                     notifier().notify(ID, progress(d, t))
                 }
-                Transfer.state.value = Transfer.Ready(files, autoCut, title)
-                finish(if (Transfer.onScreen) null else ready(files.size, title))
+                if (saving) {
+                    val n = Handoff.saveToPhone(this@SendService, im, picks, title, step)
+                    val folder = "Pictures/" + Handoff.folderFor(title)
+                    Transfer.state.value = Transfer.Saved(n, folder)
+                    finish(savedNote(n, folder))
+                } else {
+                    val files = Handoff.fetch(this@SendService, im, picks, step)
+                    Transfer.state.value = Transfer.Ready(files, autoCut, title)
+                    finish(if (Transfer.onScreen) null else ready(files.size, title))
+                }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -114,7 +125,7 @@ class SendService : Service() {
 
     private fun progress(done: Int, total: Int): Notification = Notification.Builder(this, CHANNEL)
         .setSmallIcon(R.drawable.ic_notify)
-        .setContentTitle("Fetching from Immich")
+        .setContentTitle(if (saving) "Saving to your phone" else "Fetching from Immich")
         .setContentText("$done of $total")
         .setProgress(total, done, false)
         .setOngoing(true)
@@ -128,6 +139,14 @@ class SendService : Service() {
         .setSmallIcon(R.drawable.ic_notify)
         .setContentTitle("Ready for Snippy")
         .setContentText("$n photos and videos${if (title.isNotBlank()) " from $title" else ""}. Tap to open them in Snippy.")
+        .setAutoCancel(true)
+        .setContentIntent(openApp())
+        .build()
+
+    private fun savedNote(n: Int, folder: String): Notification = Notification.Builder(this, READY)
+        .setSmallIcon(R.drawable.ic_notify)
+        .setContentTitle("Saved $n to your phone")
+        .setContentText("In $folder")
         .setAutoCancel(true)
         .setContentIntent(openApp())
         .build()
@@ -147,13 +166,14 @@ class SendService : Service() {
         const val DONE_ID = 8
         private const val STOP = "stop"
 
-        fun start(ctx: Context, picks: List<Asset>, autoCut: Boolean, title: String) {
+        fun start(ctx: Context, picks: List<Asset>, autoCut: Boolean, title: String, save: Boolean = false) {
             Pending.assets = picks
             ctx.startForegroundService(
                 Intent(ctx, SendService::class.java)
                     .putStringArrayListExtra("ids", ArrayList(picks.map { it.id }))
                     .putExtra("autocut", autoCut)
                     .putExtra("title", title)
+                    .putExtra("save", save)
             )
         }
 

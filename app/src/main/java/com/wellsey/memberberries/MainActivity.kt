@@ -48,6 +48,7 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Logout
 import androidx.compose.material.icons.rounded.MovieCreation
@@ -347,6 +348,12 @@ private fun ResultsScreen(vm: Berries) {
             item(span = { GridItemSpan(3) }) { Problem(vm) }
         }
         Column(Modifier.fillMaxWidth().background(Color(0xCC1C0E24)).padding(16.dp)) {
+            vm.saved?.let {
+                Row(
+                    Modifier.fillMaxWidth().padding(bottom = 10.dp).clip(RoundedCornerShape(14.dp)).background(Color(0x337BD389)).padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) { Text(it, color = Berry.Text, fontSize = 14.sp, modifier = Modifier.weight(1f)) }
+            }
             vm.lastSwap?.let {
                 Row(
                     Modifier.fillMaxWidth().padding(bottom = 10.dp).clip(RoundedCornerShape(14.dp)).background(Berry.Card).padding(start = 14.dp),
@@ -374,7 +381,16 @@ private fun ResultsScreen(vm: Berries) {
                     Spacer(Modifier.width(8.dp))
                     Text("Just import into Snippy", color = Berry.Text, fontSize = 16.sp)
                 }
-            } else {
+            }
+            TextButton(
+                onClick = { vm.saveToPhone() }, enabled = vm.kept.isNotEmpty(),
+                modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+            ) {
+                Icon(Icons.Rounded.Download, null, tint = Berry.Dim)
+                Spacer(Modifier.width(8.dp))
+                Text("Save to phone (Member Berries folder)", color = Berry.Dim, fontSize = 15.sp)
+            }
+            if (!installed) {
                 Text("Snippy isn't on this phone yet. Get it, then come back here.", color = Berry.Dim, fontSize = 14.sp, modifier = Modifier.padding(bottom = 10.dp))
                 Button(
                     onClick = { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(Handoff.SNIPPY_PAGE))) },

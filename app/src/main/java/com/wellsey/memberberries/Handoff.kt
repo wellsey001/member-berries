@@ -47,6 +47,57 @@ object Handoff {
         return out
     }
 
+    /** The folder saved copies go in, inside Pictures. */
+    fun folderFor(title: String) = "Member Berries/" + title.replace(Regex("[\\\\/:*?\"<>|]"), "-").trim().ifEmpty { "Picks" }
+
+    /**
+     * Saves each pick's original into Pictures/Member Berries/<title>, with the date it was taken so it
+     * sorts properly in the gallery. Returns how many were saved.
+     */
+    fun saveToPhone(ctx: Context, immich: Immich, picks: List<Asset>, title: String, progress: (Int, Int) -> Unit): Int {
+        val tmpDir = File(ctx.cacheDir, "save").apply { deleteRecursively(); mkdirs() }
+        val folder = "${android.os.Environment.DIRECTORY_PICTURES}/${folderFor(title)}/"
+        var saved = 0
+        picks.forEachIndexed { i, a ->
+            progress(i, picks.size)
+            val tmp = File(tmpDir, "part")
+            var tries = 0
+            while (true) {
+                try { immich.download("/assets/${a.id}/original", tmp); break } catch (e: java.io.IOException) {
+                    if (e is ImmichException || ++tries >= 3) throw e
+                    Thread.sleep(2000L * tries)
+                }
+            }
+            val name = a.name.ifBlank { a.id + if (a.video) ".mp4" else ".jpg" }
+            val type = mime(File(name))
+            val taken = a.time.atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+            val values = android.content.ContentValues().apply {
+                put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, name)
+                put(android.provider.MediaStore.MediaColumns.MIME_TYPE, type)
+                put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH, folder)
+                put(android.provider.MediaStore.MediaColumns.DATE_TAKEN, taken)
+                put(android.provider.MediaStore.MediaColumns.IS_PENDING, 1)
+            }
+            val collection = if (a.video) android.provider.MediaStore.Video.Media.getContentUri(android.provider.MediaStore.VOLUME_EXTERNAL_PRIMARY)
+                else android.provider.MediaStore.Images.Media.getContentUri(android.provider.MediaStore.VOLUME_EXTERNAL_PRIMARY)
+            val cr = ctx.contentResolver
+            val uri = cr.insert(collection, values) ?: throw java.io.IOException("Couldn't make $name on the phone")
+            try {
+                cr.openOutputStream(uri)!!.use { out -> tmp.inputStream().use { it.copyTo(out) } }
+                cr.update(uri, android.content.ContentValues().apply { put(android.provider.MediaStore.MediaColumns.IS_PENDING, 0) }, null, null)
+                saved++
+            } catch (e: Exception) {
+                cr.delete(uri, null, null)
+                throw e
+            } finally {
+                tmp.delete()
+            }
+        }
+        progress(picks.size, picks.size)
+        tmpDir.deleteRecursively()
+        return saved
+    }
+
     fun mime(f: File): String = android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(f.extension.lowercase())
         ?: if (f.extension.lowercase() in setOf("mp4", "mov", "m4v", "3gp", "webm", "mkv")) "video/mp4" else "image/jpeg"
 
