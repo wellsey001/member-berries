@@ -126,7 +126,9 @@ class MainActivity : ComponentActivity() {
             checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED
         ) requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 1)
         setContent {
+        androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize()) {
             MaterialTheme(colorScheme = darkColorScheme(primary = Berry.Pink, secondary = Berry.Leaf, background = Berry.Bg, surface = Berry.Bg2)) {
+com.wellsey.memberberries.SeasonalTheme {
                 Box(
                     Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Berry.Bg2, Berry.Bg, Color(0xFF120818))))
                         .statusBarsPadding().navigationBarsPadding()
@@ -139,13 +141,22 @@ class MainActivity : ComponentActivity() {
                     }
                 }
             }
+}
+        
+            com.wellsey.memberberries.SeasonalLayer()
         }
+    }
     }
 }
 
 @Composable
 private fun Logo(size: Int) {
-    Image(painterResource(R.drawable.berries), contentDescription = null, modifier = Modifier.size(size.dp))
+    androidx.compose.foundation.layout.Box(Modifier.size(size.dp)) {
+        Image(painterResource(R.drawable.berries), contentDescription = null, modifier = Modifier.size(size.dp))
+        val ctx = androidx.compose.ui.platform.LocalContext.current
+        androidx.compose.runtime.remember { Seasonal.load(ctx) }
+        if (Seasonal.christmas) Image(painterResource(R.drawable.berries_xmas), contentDescription = null, modifier = Modifier.size(size.dp))
+    }
 }
 
 @Composable
@@ -270,6 +281,8 @@ private fun ChooseScreen(vm: Berries) {
             Spacer(Modifier.width(8.dp))
             Text("Find the good bits", fontSize = 18.sp, fontWeight = FontWeight.Bold)
         }
+        Spacer(Modifier.height(20.dp))
+        SeasonalSetting()
     }
 }
 
